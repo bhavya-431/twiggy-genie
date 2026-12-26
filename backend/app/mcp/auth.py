@@ -117,8 +117,9 @@ class McpBearerAuthMiddleware:
         for key, value in raw_headers:
             try:
                 headers[key.decode("latin-1").lower()] = value.decode("latin-1")
-            except Exception:
-                continue
+            except (AttributeError, TypeError, UnicodeDecodeError):
+                # Skip malformed ASGI header entries without breaking auth parsing.
+                headers.setdefault("", "")
         token = _bearer_from_headers(headers)
         if not token:
             await _send_unauthorized(send, "Missing or invalid bearer token.")

@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, AsyncIterator
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..db import SessionLocal
 from ..errors import ApiError
 from ..models import ConversationMessage, ConversationSession, ToolEvent, User
 from .llm_provider import run_agent_turn
 from .mcp_client import open_mcp_runner
+
+logger = logging.getLogger(__name__)
 
 
 def get_or_create_session(
@@ -103,45 +107,54 @@ async def stream_chat_events(
             db_inner = SessionLocal()
             try:
                 user_inner = db_inner.get(User, user_id)
-                assert user_inner is not None
-                async with open_mcp_runner(
-                    bearer_token=bearer_token,
-                    asgi_app=asgi_app,
-                    on_event=emit,
-                ) as runner:
-                    turn_out = await run_agent_turn(
-                        message=message,
-                        user=user_inner,
-                        runner=runner,
-                        history=history,
-                        session_state=latest_state,
-                        emit=emit,
-                        db=db_inner,
-                    )
+                if user_inner is None:
+                    raise RuntimeError("Authenticated user no longer exists.")
+                timeout_s = max(1, get_settings().chat_turn_timeout_seconds)
 
-                    # Persist tool events & assistant message.
-                    for ev in runner.events:
-                        db_inner.add(
-                            ToolEvent(
-                                session_id=resolved_session_id,
-                                tool_name=ev.tool_name,
-                                purpose=ev.purpose,
-                                status=ev.status,
-                                duration_ms=ev.duration_ms,
-                                error_code=ev.error_code,
-                            )
+                async def _execute_turn():
+                    async with open_mcp_runner(
+                        bearer_token=bearer_token,
+                        asgi_app=asgi_app,
+                        on_event=emit,
+                    ) as runner:
+                        turn_out = await run_agent_turn(
+                            message=message,
+                            user=user_inner,
+                            runner=runner,
+                            history=history,
+                            session_state=latest_state,
+                            emit=emit,
+                            db=db_inner,
                         )
+                        return turn_out, runner.events
+
+                turn_out, recorded_events = await asyncio.wait_for(
+                    _execute_turn(), timeout=timeout_s
+                )
+
+                # Persist tool events & assistant message.
+                for ev in recorded_events:
                     db_inner.add(
-                        ConversationMessage(
+                        ToolEvent(
                             session_id=resolved_session_id,
-                            role="assistant",
-                            content={
-                                "text": turn_out.reply,
-                                "state": turn_out.state,
-                            },
+                            tool_name=ev.tool_name,
+                            purpose=ev.purpose,
+                            status=ev.status,
+                            duration_ms=ev.duration_ms,
+                            error_code=ev.error_code,
                         )
                     )
-                    db_inner.commit()
+                db_inner.add(
+                    ConversationMessage(
+                        session_id=resolved_session_id,
+                        role="assistant",
+                        content={
+                            "text": turn_out.reply,
+                            "state": turn_out.state,
+                        },
+                    )
+                )
+                db_inner.commit()
 
                 # Stream assistant text in chunks.
                 reply = turn_out.reply
@@ -162,8 +175,24 @@ async def stream_chat_events(
                 )
             finally:
                 db_inner.close()
-        except Exception as exc:
-            await emit("error", {"code": "INTERNAL_ERROR", "message": str(exc)})
+        except asyncio.TimeoutError:
+            logger.warning("Chat turn timed out for session %s", resolved_session_id)
+            await emit(
+                "error",
+                {
+                    "code": "TIMEOUT_ERROR",
+                    "message": "The assistant request timed out. Please try again.",
+                },
+            )
+        except asyncio.CancelledError:
+            logger.info("Chat turn cancelled for session %s", resolved_session_id)
+            raise
+        except Exception:
+            logger.exception("Unhandled error in chat stream for session %s", resolved_session_id)
+            await emit(
+                "error",
+                {"code": "INTERNAL_ERROR", "message": "An unexpected error occurred."},
+            )
         finally:
             await queue.put(None)
 
@@ -176,4 +205,6 @@ async def stream_chat_events(
             ev_name, payload = item
             yield format_sse(ev_name, payload)
     finally:
-        await task
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

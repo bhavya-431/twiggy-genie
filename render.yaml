@@ -11,6 +11,10 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
+      - key: ENABLE_EVAL_TOKEN
+        value: "false"
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       - key: LLM_PROVIDER
         value: rules
       - key: FRONTEND_ORIGIN
@@ -25,6 +29,22 @@ services:
     runtime: static
     buildCommand: cd frontend && npm ci && npm run build
     staticPublishPath: frontend/dist
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: geolocation=(), microphone=(), camera=()
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.onrender.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     routes:
       - type: rewrite
         source: /*

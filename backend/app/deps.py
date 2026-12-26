@@ -42,16 +42,27 @@ def get_current_user(
 
 
 class SlidingWindowLimiter:
-    """Small in-process limiter for auth/eval-sensitive endpoints."""
+    """Bounded in-process sliding-window limiter for auth/eval/chat endpoints."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_keys: int = 10_000) -> None:
         self._events: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._max_keys = max_keys
 
     def check(self, key: str, limit: int) -> None:
         now = time.monotonic()
         window = 60.0
         with self._lock:
+            if key not in self._events and len(self._events) >= self._max_keys:
+                # Evict oldest idle keys to bound memory growth.
+                stale_keys = [
+                    k for k, dq in self._events.items() if not dq or now - dq[-1] > window
+                ]
+                for k in stale_keys[:1000]:
+                    del self._events[k]
+                if len(self._events) >= self._max_keys:
+                    oldest = next(iter(self._events))
+                    del self._events[oldest]
             q = self._events[key]
             while q and now - q[0] > window:
                 q.popleft()
@@ -72,17 +83,26 @@ class SlidingWindowLimiter:
 limiter = SlidingWindowLimiter()
 
 
+def get_client_ip(request: Request) -> str:
+    settings = get_settings()
+    hops = settings.trusted_proxy_hops
+    if hops > 0:
+        xff = request.headers.get("x-forwarded-for") or ""
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if len(parts) >= hops:
+            return parts[-hops]
+        if parts:
+            return parts[0]
+    return request.client.host if request.client else "unknown"
+
+
 def rate_limit(scope: str):
     def _dep(request: Request) -> None:
         settings = get_settings()
-        client = request.client.host if request.client else "unknown"
+        client = get_client_ip(request)
         # Apply a tighter cap on sensitive endpoints than the global limit.
         sensitive = scope in {"signup", "login", "eval_token"}
         limit = max(5, settings.rate_limit_per_minute // (5 if sensitive else 1))
         limiter.check(f"{scope}:{client}", limit)
 
     return _dep
-
-
-def get_client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"

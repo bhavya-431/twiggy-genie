@@ -360,7 +360,8 @@ def update_cart_item_service(
         _validate_dish_for_user(dish, restaurant, user)
 
         cart = db.get(Cart, item.cart_id)
-        assert cart is not None
+        if cart is None:
+            raise ApiError(404, "NOT_FOUND", "Cart not found.")
         item.quantity = quantity
         item.unit_price_paise = dish.price_paise
         cart.version = (cart.version or 0) + 1
@@ -381,7 +382,8 @@ def remove_cart_item_service(
     try:
         item = _owned_active_item(db, user, item_id)
         cart = db.get(Cart, item.cart_id)
-        assert cart is not None
+        if cart is None:
+            raise ApiError(404, "NOT_FOUND", "Cart not found.")
         db.delete(item)
         db.flush()
         remaining = db.scalars(

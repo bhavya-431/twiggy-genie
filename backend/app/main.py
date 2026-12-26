@@ -3,21 +3,34 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import text
 from starlette.routing import Route
 
 from .config import get_settings
-from .db import init_db
+from .db import engine, init_db
 from .errors import register_error_handlers
 from .mcp.auth import McpBearerAuthMiddleware, McpHttpApp, McpSessionHolder
 from .mcp.server import create_mcp_server
 from .routers import auth, cart, catalogue, chat, eval_token, orders, profile
 
 
+_INSECURE_JWT_SECRETS = {
+    "dev-only-insecure-secret-change-me",
+    "change-this-production-secret-before-deploying",
+}
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    if settings.is_production and settings.jwt_secret == "dev-only-insecure-secret-change-me":
-        raise RuntimeError("JWT_SECRET must be set to a secure value in production.")
+    if settings.is_production and (
+        settings.jwt_secret.strip() in _INSECURE_JWT_SECRETS
+        or len(settings.jwt_secret.strip()) < 32
+    ):
+        raise RuntimeError(
+            "JWT_SECRET must be set to a secure random value (>= 32 chars) in production."
+        )
 
     mcp_server = create_mcp_server()
     mcp_holder = McpSessionHolder()
@@ -31,7 +44,7 @@ def create_app() -> FastAPI:
             streamable_http_path="/mcp",
             json_response=True,
             stateless_http=False,
-            host="0.0.0.0",
+            host="127.0.0.1",
             transport_security=TransportSecuritySettings(
                 enable_dns_rebinding_protection=False
             ),
@@ -44,6 +57,9 @@ def create_app() -> FastAPI:
         title="Twiggy Commerce API",
         version="0.1.0",
         description="Twiggy Genie commerce backend.",
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_url=None if settings.is_production else "/openapi.json",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -87,6 +103,18 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["health"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/ready", tags=["health"])
+    def ready():
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "database": "unavailable"},
+            )
+        return {"status": "ready", "database": "ok"}
 
     app.include_router(auth.router)
     app.include_router(profile.router)

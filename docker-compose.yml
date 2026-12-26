@@ -5,8 +5,8 @@ services:
       POSTGRES_USER: twiggy
       POSTGRES_PASSWORD: twiggy_dev_password
       POSTGRES_DB: twiggy_genie
-    ports:
-      - "5432:5432"
+    expose:
+      - "5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,14 +23,14 @@ services:
       APP_ENV: production
       DATABASE_URL: postgresql+psycopg://twiggy:twiggy_dev_password@db:5432/twiggy_genie
       JWT_SECRET: ${JWT_SECRET:-change-this-production-secret-before-deploying}
-      FRONTEND_ORIGIN: http://localhost:3000
-      COMMERCE_API_URL: http://localhost:8000
-      MCP_PUBLIC_URL: http://localhost:8000/mcp
+      FRONTEND_ORIGIN: http://localhost:${FRONTEND_PORT:-3000}
+      COMMERCE_API_URL: http://localhost:${BACKEND_PORT:-8000}
+      MCP_PUBLIC_URL: http://localhost:${BACKEND_PORT:-8000}/mcp
       LLM_PROVIDER: ${LLM_PROVIDER:-rules}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -40,9 +40,10 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     ports:
-      - "3000:80"
+      - "${FRONTEND_PORT:-3000}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   pgdata:

@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     data_dir: str = str(PROJECT_ROOT / "data" / "import" / "twiggy_genie_v1")
     rate_limit_per_minute: int = 120
+    enable_eval_token: bool | None = None
+    chat_turn_timeout_seconds: int = 90
+    trusted_proxy_hops: int = 0
     travel_speed_kmh: float = 22.0
     travel_overhead_minutes: int = 5
     fallback_travel_minutes: int = 20
@@ -35,6 +38,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in {"production", "prod"}
+
+    @property
+    def eval_token_enabled(self) -> bool:
+        if self.enable_eval_token is not None:
+            return self.enable_eval_token
+        return not self.is_production
 
 
 @lru_cache

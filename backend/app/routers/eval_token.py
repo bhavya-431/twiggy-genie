@@ -3,8 +3,10 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..db import get_db
 from ..deps import rate_limit
+from ..errors import ApiError
 from ..models import User
 from ..schemas import EvalTokenRequest, EvalTokenResponse
 from ..security import create_access_token
@@ -22,9 +24,14 @@ def create_eval_token(
 ) -> EvalTokenResponse:
     """Create a fresh evaluation user and return a bearer token.
 
-    Documented as evaluation-only: every request creates a new user with a
-    synthetic email and no password; it cannot access existing accounts.
+    Disabled by default when APP_ENV=production unless ENABLE_EVAL_TOKEN=true.
     """
+    if not get_settings().eval_token_enabled:
+        raise ApiError(
+            403,
+            "FORBIDDEN",
+            "Evaluation token endpoint is disabled in production.",
+        )
     user = User(
         email=f"eval+{uuid4().hex}@eval.twiggy.local",
         password_hash=None,

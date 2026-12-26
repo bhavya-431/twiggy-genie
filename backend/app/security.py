@@ -5,10 +5,12 @@ from uuid import uuid4
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .models import RevokedToken, User
+from .timeutil import utcnow
 
 _hasher = PasswordHasher()
 
@@ -51,12 +53,24 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
     return payload
 
 
+def prune_revoked_tokens(db: Session, *, now: datetime | None = None) -> int:
+    """Delete expired rows from revoked_tokens without touching active revocations."""
+    cutoff = now or utcnow()
+    result = db.execute(
+        delete(RevokedToken).where(RevokedToken.expires_at < cutoff)
+    )
+    db.commit()
+    return int(result.rowcount or 0)
+
+
 def revoke_token(db: Session, payload: dict[str, Any]) -> None:
     jti = str(payload["jti"])
     if db.get(RevokedToken, jti):
         return
     expires = datetime.fromtimestamp(int(payload["exp"]), tz=timezone.utc)
     db.add(RevokedToken(jti=jti, expires_at=expires))
+    # Opportunistically prune already-expired revocation rows.
+    db.execute(delete(RevokedToken).where(RevokedToken.expires_at < utcnow()))
     db.commit()
 
 
