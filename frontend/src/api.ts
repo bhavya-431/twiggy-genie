@@ -90,18 +90,6 @@ export const api = {
     });
   },
 
-  evalToken(payload: {
-    diet: Diet;
-    allergens: string[];
-    city: string;
-    budget: number;
-  }): Promise<{ token: string }> {
-    return request("/api/eval/token", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  },
-
   logout(token: string): Promise<{ ok: boolean }> {
     return request("/api/auth/logout", { method: "POST" }, token);
   },

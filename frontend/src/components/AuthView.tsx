@@ -7,7 +7,7 @@ interface AuthViewProps {
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<"login" | "signup" | "eval">("login");
+  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("Asha");
@@ -33,7 +33,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
       if (mode === "login") {
         const res = await api.login({ email, password });
         onAuthenticated(res.token);
-      } else if (mode === "signup") {
+      } else {
         const res = await api.signup({
           email,
           password,
@@ -44,9 +44,6 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
           allergens,
           budget,
         });
-        onAuthenticated(res.token);
-      } else {
-        const res = await api.evalToken({ diet, allergens, city, budget });
         onAuthenticated(res.token);
       }
     } catch (err) {
@@ -121,76 +118,60 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
             >
               Sign Up
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "eval"}
-              className={mode === "eval" ? "tab active" : "tab"}
-              onClick={() => {
-                setMode("eval");
-                setError(null);
-              }}
-            >
-              Quick Demo
-            </button>
           </div>
 
           <form onSubmit={handleSubmit} className="auth-form">
-            {mode !== "eval" && (
-              <div className="auth-fields">
-                <label>
-                  <span>Email address</span>
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </label>
-                <label>
-                  <span>Password</span>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
-                  />
-                </label>
-              </div>
-            )}
+            <div className="auth-fields">
+              <label>
+                <span>Email address</span>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              <label>
+                <span>Password</span>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                />
+              </label>
+            </div>
 
             {mode === "signup" && (
-              <div className="grid-2">
-                <label>
-                  <span>Display Name</span>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your name"
-                  />
-                </label>
-                <label>
-                  <span>Delivery Address</span>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Street, area"
-                  />
-                </label>
-              </div>
-            )}
-
-            {mode !== "login" && (
               <>
+                <div className="grid-2">
+                  <label>
+                    <span>Display Name</span>
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Your name"
+                    />
+                  </label>
+                  <label>
+                    <span>Delivery Address</span>
+                    <input
+                      type="text"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Street, area"
+                    />
+                  </label>
+                </div>
+
                 <div className="grid-3">
                   <label>
                     <span>City</span>
@@ -259,12 +240,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
               disabled={loading}
             >
               {loading
-                ? "Signing in..."
+                ? mode === "login"
+                  ? "Signing in..."
+                  : "Creating account..."
                 : mode === "login"
                   ? "Log In to Twiggy Genie"
-                  : mode === "signup"
-                    ? "Create Account"
-                    : "Start Quick Demo Session"}
+                  : "Create Account"}
             </button>
           </form>
         </div>
