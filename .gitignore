@@ -1,0 +1,47 @@
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend
+node_modules/
+dist/
+.vite/
+
+# Build and cache
+coverage/
+.cache/
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Generated evaluation reports
+reports/*.json
+reports/*.csv
+
+# Generated archives
+data/twiggy_genie_v1.zip
+
+# TypeScript build cache
+*.tsbuildinfo
